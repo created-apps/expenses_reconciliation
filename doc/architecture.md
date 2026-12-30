@@ -193,7 +193,7 @@ erDiagram
 |---|---|---|
 | API | Railway, from `backend/Dockerfile` (the last stage, `runtime`: no test packages, poppler installed). One replica: the background jobs run in the API process | `backend/railway.toml` (health check `/api/health`; Root Directory `backend`) |
 | Web app | Vercel, Vite build of `frontend/` | `frontend/vercel.json` (SPA rewrite, security headers) |
-| Database, login, files | the shared Supabase project | `supabase/migrations/0001` to `0004` |
+| Database, login, files | the shared Supabase project | `supabase/migrations/0001` to `0005` |
 
 The owner sets every environment value in the Railway and Vercel dashboards (section 6 lists the names). `CORS_ORIGINS` is the Vercel origin; `VITE_API_BASE_URL` is the Railway URL and is read at build time. Details and operations: `doc/runbook.md`.
 

@@ -42,6 +42,15 @@ MONTHS = {m: i for i, m in enumerate(
 # Fixed order of the summary row: Total due, Previous balance, Purchases/Charges, Cash advances, Payments/Credits.
 SUMMARY_FIGURES = 5
 
+# Letter-coded statements (first seen December 2026). The printed amounts use a font that draws letters as
+# digits, so 1,373.00 comes out of pdftotext as `H,JNJ.QQ`. A second, invisible layer carries a plain number
+# that is NOT the printed amount (it was the amount / 1.2). Only the coded amount is ever used.
+CODED_DIGITS = str.maketrans("QHIJKLMNOP", "0123456789")
+CODED = r"[H-Q]{1,3}(?:,[H-Q]{2,3})*\.[H-Q]{2}"
+CODED_RUPEE_AMOUNT = re.compile(rf"[`₹]\s*({CODED})(?![A-Za-z0-9])")
+AMOUNT_AT_END = re.compile(rf"(?:(?<=\s\s)|^)(?:(?P<coded>{CODED})|(?P<plain>[\d,]+\.\d\d))(?P<credit>\s*CR)?\s*$")
+AMOUNT_LINES_BELOW = 5  # how far below its row an amount can be printed
+
 
 @dataclass(frozen=True)
 class StatementLine:
@@ -191,12 +200,15 @@ def parse_statement(text: str) -> ParsedStatement:
     lines: list[StatementLine] = []
     unparsed: list[str] = []
     card: str | None = None
+    coded = _is_letter_coded(text)
 
     for page in pages:
         # Only pages with the transaction table are read; the boilerplate pages are skipped.
         if "SerNo" not in page or "Transaction Details" not in page:
             continue
         rows = page.split("\n")
+        if coded:
+            rows = _decode_rows(rows)
         for i, row in enumerate(rows):
             found = CARD.search(row)
             if found:
@@ -238,7 +250,7 @@ def parse_statement(text: str) -> ParsedStatement:
             )
 
     period_start, period_end = _period(text)
-    figures = _summary_figures(text)
+    figures = _coded_summary_figures(text) if coded else _summary_figures(text)
     return ParsedStatement(
         statement_date=_statement_date(text),
         period_start=period_start,
@@ -251,6 +263,54 @@ def parse_statement(text: str) -> ParsedStatement:
         lines=tuple(lines),
         unparsed=tuple(unparsed),
     )
+
+
+# -- letter-coded statements -------------------------------------------------------------------------
+def _summary_rows(text: str) -> list[str]:
+    """The rows from STATEMENT SUMMARY down to the next box."""
+    rows = text.replace("\r", "").split("\n")
+    for i, row in enumerate(rows):
+        if "STATEMENT SUMMARY" in row:
+            block = rows[i + 1 : i + 30]
+            end = next((k for k, r in enumerate(block) if "Minimum Amount due" in r or "CREDIT SUMMARY" in r), len(block))
+            return block[:end]
+    return []
+
+
+def _is_letter_coded(text: str) -> bool:
+    """Decided by the summary box, where a rupee sign comes first, so a merchant such as JIO.IN can't trigger it."""
+    return any(CODED_RUPEE_AMOUNT.search(row) for row in _summary_rows(text))
+
+
+def _coded_summary_figures(text: str) -> list[int | None]:
+    """The five summary figures. The invisible layer repeats each one, so they come out once or twice each,
+    in order. Anything else is not guessed: the totals are then "not found" and nothing can be confirmed."""
+    found = [a for row in _summary_rows(text) for a in CODED_RUPEE_AMOUNT.findall(row)]
+    if len(found) == 2 * SUMMARY_FIGURES and found[::2] == found[1::2]:
+        found = found[::2]
+    if len(found) != SUMMARY_FIGURES:
+        return [None] * SUMMARY_FIGURES
+    return [parse_paise(a.translate(CODED_DIGITS)) for a in found]
+
+
+def _decode_rows(rows: list[str]) -> list[str]:
+    """The same rows with one plain amount per transaction: the printed (coded) one. pdftotext puts the coded
+    and the invisible amount on two lines, in either order, and may leave `CR` on the invisible one.
+    A transaction without exactly one coded amount loses its amounts, so it is reported as unreadable
+    and the invisible number can never be used in its place."""
+    rows = list(rows)
+    starts = [(i, m.start()) for i, row in enumerate(rows) if (m := START.search(row))]
+    for n, (i, col) in enumerate(starts):
+        end = min(i + 1 + AMOUNT_LINES_BELOW, starts[n + 1][0] if n + 1 < len(starts) else len(rows))
+        amounts = [(k, m) for k in range(i, end) if (m := AMOUNT_AT_END.search(rows[k])) and m.start() > col]
+        printed = [m["coded"] for _, m in amounts if m["coded"]]
+        credit = " CR" if any(m["credit"] for _, m in amounts) else ""
+        for k, m in amounts:
+            rows[k] = rows[k][: m.start()].rstrip()
+        if len(printed) == 1:
+            k, m = amounts[0]
+            rows[k] = f"{rows[k].ljust(m.start())}{printed[0].translate(CODED_DIGITS)}{credit}"
+    return rows
 
 
 # -- helpers ---------------------------------------------------------------------------------------

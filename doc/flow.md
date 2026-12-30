@@ -117,17 +117,17 @@ flowchart TD
   R1 -- yes --> B1[Bank charge]
   R1 -- no --> R2{PAYMENT RECEIVED?}
   R2 -- yes --> B2[Payment]
-  R2 -- no --> R3{Credit with matching debit<br/>same merchant, amount, ≤7 days?}
+  R2 -- no --> R3{Credit with an earlier or same-day debit<br/>same merchant, amount, ≤7 days before,<br/>debit has no exact invoice of its own?}
   R3 -- yes --> B3[Reversed - both lines]
   R3 -- no --> R4{Other credit?}
   R4 -- yes --> B4[Credit – manual]
   R4 -- no --> R5{Amazon?}
-  R5 -- yes, CSV --> A1[Group CSV card rows by Payment Reference ID<br/>amount equal, date ±3 days → attach invoices of those orders]
+  R5 -- yes, CSV --> A1[Group CSV card rows by Payment Reference ID<br/>amount equal, date ±3 days → attach invoices of those orders<br/>all exact groups first, then near misses on what is left]
   R5 -- yes, no CSV --> A2[Subset of unused invoices,<br/>order date in t-3…t, sum exact]
   R5 -- no --> R6{IndiGo?}
   R6 -- yes --> A3[Subset by invoice date t-3…t+1, prefer one PNR]
   R6 -- no --> R7{Known vendor?}
-  R7 -- yes --> A4[Global assignment: exact INR, USD = intl amount,<br/>or within ₹1; invoice date or order date<br/>(incl. Booking Date) ≤7 days]
+  R7 -- yes --> A4[Global assignment: exact INR, USD = intl amount,<br/>or within ₹1; invoice date or order date<br/>(incl. Booking Date) ≤7 days<br/>then invoices with no vendor: exact amount + date,<br/>one fit = Matched, shared = Review]
   R7 -- no --> B9[No invoice]
   A1 & A2 & A3 & A4 --> Q{Found?}
   Q -- unique --> OK[Matched]

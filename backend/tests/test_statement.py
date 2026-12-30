@@ -195,6 +195,94 @@ def test_money_helpers():
     assert format_inr(99) == "₹0.99" and format_inr(100000) == "₹1,000.00"
 
 
+# ---- Letter-coded statements (December 2026): made-up values, the layout pdftotext gives --------------
+def coded(amount: str) -> str:
+    return amount.translate(str.maketrans("0123456789", "QHIJKLMNOP"))
+
+
+def coded_statement(*rows: str, purchases: str = "300.00", credits: str = "50.00") -> str:
+    figures = [coded(a) for a in ("9,999.00", "1.00", purchases, "0.00", credits)]
+    summary = "\n".join(f"      `{a}\n      `{a}" for a in figures)  # each figure twice: printed + invisible
+    return f"STATEMENT SUMMARY\n{summary}\n   Minimum Amount due\n   `{coded('10.00')}\n" + page(*rows)
+
+
+CODED_ROWS = (
+    # printed amount first, invisible number below
+    f"05/01/2026   10000000001   SHOP ONE MUMBAI IN      1                    {coded('120.00')}",
+    "                                                                        100.00",
+    # invisible number first, printed amount below; with a foreign amount
+    "06/01/2026   10000000002   SHOP TWO US*            2      1.50 USD       150.00",
+    f"                                                                        {coded('180.00')}",
+    # a credit whose CR stays on the invisible number, and a wrapped description
+    f"07/01/2026   10000000003   REFUND SHOP            -1                     {coded('50.00')}",
+    "                                                                         41.67 CR",
+    "                           KanchipuramTN IN",
+)
+
+
+def test_coded_amounts_are_read_and_the_invisible_numbers_ignored():
+    parsed = parse_statement(coded_statement(*CODED_ROWS))
+    assert parsed.errors() == ()
+    assert [(x.amount_paise, x.is_credit) for x in parsed.lines] == [(12000, False), (18000, False), (5000, True)]
+    assert (parsed.lines[1].foreign_amount_minor, parsed.lines[1].foreign_currency) == (150, "USD")
+    assert (parsed.total_due_paise, parsed.previous_paise, parsed.purchases_paise) == (999900, 100, 30000)
+    assert (parsed.cash_advances_paise, parsed.credits_paise) == (0, 5000)
+    assert parsed.check().ok
+
+
+def test_a_coded_statement_never_falls_back_to_the_invisible_number():
+    parsed = parse_statement(coded_statement("05/01/2026   10000000001   SHOP ONE MUMBAI IN      1            100.00"))
+    assert parsed.lines == () and len(parsed.unparsed) == 1 and parsed.errors()
+
+
+def test_two_coded_amounts_for_one_line_are_not_guessed():
+    parsed = parse_statement(coded_statement(CODED_ROWS[0], f"                                          {coded('130.00')}"))
+    assert parsed.lines == () and len(parsed.unparsed) == 1
+
+
+def test_a_coded_statement_that_does_not_add_up_fails_the_check():
+    parsed = parse_statement(coded_statement(*CODED_ROWS, purchases="301.00"))
+    assert parsed.errors() == () and not parsed.check().ok
+
+
+def test_coded_totals_that_are_incomplete_are_not_guessed():
+    text = coded_statement(*CODED_ROWS).replace(f"      `{coded('300.00')}\n", "", 1)
+    parsed = parse_statement(text)
+    assert parsed.purchases_paise is None and not parsed.check().ok
+
+
+def test_a_merchant_that_looks_like_a_coded_amount_changes_nothing_on_a_normal_statement():
+    parsed = parse_statement(
+        SUMMARY.format(total="9.00", previous="1.00", purchases="100.00", cash="0.00", credits="0.00")
+        + page("05/01/2026   10000000001   JIO.IN    1     100.00")
+    )
+    assert parsed.lines[0].description == "JIO.IN" and parsed.check().ok
+
+
+# ---- The real December statement --------------------------------------------------------------------
+found_december = sorted(FIXTURES.glob("Dec*CC*.pdf"))
+needs_december = pytest.mark.skipif(
+    not found_december or shutil.which("pdftotext") is None,
+    reason="December statement or pdftotext (poppler) missing; run in Docker",
+)
+
+
+@needs_december
+def test_december_68_lines_and_the_totals_match_to_the_paisa():
+    december = parse_statement(pdf_text(found_december[0].read_bytes(), last_page=None, timeout=60))
+    assert december.errors() == ()
+    check = december.check()
+    assert check.lines == 68 and check.ok
+    assert (check.debits_paise, check.credits_paise) == (18182547, 16322176)
+    assert (december.total_due_paise, december.previous_paise) == (17970147, 16109776)
+    assert december.statement_date == date(2026, 12, 28)
+    assert (december.period_start, december.period_end) == (date(2026, 11, 29), date(2026, 12, 28))
+    by_ser = {x.ser_no: x for x in december.lines}
+    assert by_ser["14678289151"].amount_paise == 18800  # the invisible number says 156.67
+    assert by_ser["14685091507"].is_credit and by_ser["14685091507"].amount_paise == 212400
+    assert by_ser["14768292273"].is_credit and by_ser["14768292273"].amount_paise == 16109776
+
+
 # ---- The real June statement ------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def june():

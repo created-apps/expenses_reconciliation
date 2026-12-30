@@ -540,6 +540,29 @@ The expected-results CSV comes from a reviewed prototype run. The tests compare 
 
 ---
 
+## Slice 12a: October test findings (SQL: migration 0005, vendor rows only)
+
+Source: the October 2026 test on real files (88 lines, 51 invoices, Amazon shipment report 1-28 Oct), scored 74/100 in the planning chat. Items 1.1 to 1.4 are built; 2.1 to 2.3 wait. The rule changes are in `project_context.md` section 8 and the decision log (2026-10-29).
+
+**Build notes**
+
+- `engine/matcher.py`: credit reversal needs the credit on or after the charge and skips a charge that has its own exact invoice or report group (`has_own_match`); Amazon report mode gives every exact group out before near misses (`amazon_csv_line`, then `amazon_csv_near_line`); `amount_led` matches invoices with no vendor.
+- `engine/amazon_fetch.py`: the "Amazon invoices to fetch" list follows the same order (exact groups only; a near miss lists nothing).
+- `engine/invoices/`: `dates.py` (ordinals, `03/10/26`, month-first documents), `generic.py` (total row, new date labels), `detect.py` (the "Invoice from X" issuer).
+- `supabase/migrations/0005_recon_vendor_aliases_oct.sql`: vendors IHC, Krisp, Gamma, Stealthwriter, Promeal Biotech, Retail Mumbai, Netflix, LinkedIn; Sembly and PhantomBuster patterns fixed.
+- Probe: `docker compose run --rm -e PYTHONPATH=/app:/app/tests tests python scripts/probe_cycle.py "CC Statement October.pdf" "October 2026 CC Invoices.zip" "reconciliation by shipment*.csv"` prints every invoice read and every line's decision (images stay unread: no AI call).
+
+**Tests** (automated: `backend/tests/test_october_fixes.py`)
+
+| # | Check |
+|---|---|
+| 12a.1 | 07/10 ₹299 is Matched with its invoice; the 02/10 -₹299 credit is not paired with it (Credit – manual). |
+| 12a.2 | ₹989 is Matched with the three 02/10 invoices; ₹969 no longer shows them. |
+| 12a.3 | An invoice with no vendor and an exact amount in the date window is Matched when one line fits; Review when several lines fit; never when the amount or date is off. |
+| 12a.4 | IHC total ₹3,564 (not ₹63.56); Netflix ₹649 on 03/10 (not ₹99 on 29/10); LinkedIn 12 Oct and LinkedIn, not Railway; Stealthwriter 16 Oct; Twilio USD 0.60 dated 30 Sep. |
+| 12a.5 | June still gives its 127 expected lines (`test_export_fixtures.py`). |
+| 12a.6 | Re-run the October files in the app after running 0005: expected about 35 Matched (34 here plus the Promeal PNG, which needs the AI reader), no wrong Matched line. |
+
 ## After the MVP (not planned yet)
 
 Possible next steps:

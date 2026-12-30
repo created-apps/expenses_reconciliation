@@ -10,7 +10,7 @@ How to deploy Reconcile, add a user, rotate keys, and what to do when a statemen
 |---|---|---|
 | API (FastAPI + poppler) | Railway, Docker image built from `backend/Dockerfile` | `backend/railway.toml` and Railway Variables |
 | Web app (React + Vite) | Vercel, built from `frontend/` | `frontend/vercel.json` and Vercel Environment Variables |
-| Database, login, file storage | Supabase (shared project): tables `recon_*`, bucket `recon-files` | `supabase/migrations/0001` to `0004` |
+| Database, login, file storage | Supabase (shared project): tables `recon_*`, bucket `recon-files` | `supabase/migrations/0001` to `0005` |
 | Reading images | Anthropic API, called only by the API | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
 
 The browser talks only to the API (and to Supabase for sign-in). The Supabase service-role key and the Anthropic key exist only in Railway.
@@ -46,7 +46,7 @@ Vercel (project > Settings > Environment Variables, for Production). They are re
 
 Do these in order.
 
-1. **Supabase, database.** In the SQL editor run `0001` to `0004` from `supabase/migrations/` if they have not run (each is safe to run twice). Each file ends with a verification query. Run `0004` **before** the API is deployed: the API writes `recon_cycles.job_kind`.
+1. **Supabase, database.** In the SQL editor run `0001` to `0005` from `supabase/migrations/` if they have not run (each is safe to run twice). Each file ends with a verification query. Run `0004` **before** the API is deployed: the API writes `recon_cycles.job_kind`.
 2. **Railway, API.**
    1. New Project > Deploy from GitHub repo > pick this repository.
    2. Service > Settings > Source > **Root Directory = `backend`**. Railway then reads `backend/railway.toml` (Dockerfile build, health check `/api/health`, one replica).
@@ -115,7 +115,7 @@ On the Statement step, **Confirm is disabled** and a banner shows the two totals
 | Sign-in fails, or "Your session could not be verified" | Wrong `VITE_SUPABASE_*` values, or `SUPABASE_JWKS_URL` wrong or unreachable from Railway; also check the PC clock |
 | "Your account is not allowed to use this app" (403) | The email is not in `ALLOWED_EMAILS` |
 | 503 "Storage is not configured on the server" | `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is missing or wrong in Railway |
-| 502 "The data service returned an error" | Supabase refused a call: check the Railway logs; a migration (0001 to 0004) may not have been run |
+| 502 "The data service returned an error" | Supabase refused a call: check the Railway logs; a migration (0001 to 0005) may not have been run |
 | Images stay "Waiting for AI" | `ANTHROPIC_API_KEY` or `ANTHROPIC_MODEL` is empty in Railway |
 | An invoice upload says reading PDFs needs poppler | The API is not running from the Dockerfile image (poppler is installed there) |
 | Railway deployment fails its health check | Open the deployment logs: usually a Python error at start-up or a build failure |
